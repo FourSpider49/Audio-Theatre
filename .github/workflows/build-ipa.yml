@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -63,3 +63,20 @@ jobs:
           name: Audio-Theatre-unsigned-IPA
           path: Audio-Theatre.ipa
           if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && github.event.head_commit.message == 'Retry IPA build on Intel and publish successful build'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Audio-Theatre-unsigned-IPA
+      - name: Publish verified build asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          unzip -t Audio-Theatre.ipa
+          gh release create "ipa-$GITHUB_RUN_NUMBER" Audio-Theatre.ipa --target "$GITHUB_SHA" --title 'Audio Theatre — unsigned iOS build' --notes 'Unsigned device IPA; sign before sideloading.'
