@@ -11,10 +11,10 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: refs/heads/main
-          persist-credentials: false
+      - name: Download source archive
+        run: |
+          curl --fail --location --retry 3 --output 'My App.zip' "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/My%20App.zip"
+          unzip -t 'My App.zip'
       - name: Generate Xcode project
         run: |
           set -euo pipefail
@@ -65,7 +65,7 @@ jobs:
           path: Audio-Theatre.ipa
           if-no-files-found: error
   release:
-    if: github.event_name == 'push' && github.event.head_commit.message == 'Retry IPA build using main branch checkout'
+    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Build IPA from pinned source archive')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -80,4 +80,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           unzip -t Audio-Theatre.ipa
-          gh release create "ipa-$GITHUB_RUN_NUMBER" Audio-Theatre.ipa --target main --title 'Audio Theatre — unsigned iOS build' --notes 'Unsigned device IPA; sign before sideloading.'
+          gh release create "ipa-$GITHUB_RUN_NUMBER" Audio-Theatre.ipa --target "$GITHUB_SHA" --title 'Audio Theatre — unsigned iOS build' --notes 'Unsigned device IPA; sign before sideloading.'
