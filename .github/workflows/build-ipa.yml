@@ -13,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/heads/main
           persist-credentials: false
       - name: Generate Xcode project
         run: |
@@ -64,7 +65,7 @@ jobs:
           path: Audio-Theatre.ipa
           if-no-files-found: error
   release:
-    if: github.event_name == 'push' && github.event.head_commit.message == 'Retry IPA build on Intel and publish successful build'
+    if: github.event_name == 'push' && github.event.head_commit.message == 'Retry IPA build using main branch checkout'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -79,4 +80,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           unzip -t Audio-Theatre.ipa
-          gh release create "ipa-$GITHUB_RUN_NUMBER" Audio-Theatre.ipa --target "$GITHUB_SHA" --title 'Audio Theatre — unsigned iOS build' --notes 'Unsigned device IPA; sign before sideloading.'
+          gh release create "ipa-$GITHUB_RUN_NUMBER" Audio-Theatre.ipa --target main --title 'Audio Theatre — unsigned iOS build' --notes 'Unsigned device IPA; sign before sideloading.'
