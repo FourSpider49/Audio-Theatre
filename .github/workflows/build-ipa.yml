@@ -25,12 +25,36 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           patches = [["MusicLibrary.swift","try FileManager.default.copyItem(at: source, to: destination)","var coordinationError: NSError?\n            var copyError: Error?\n            NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: source, options: [], error: &coordinationError) { readable in\n                do { try FileManager.default.copyItem(at: readable, to: destination) }\n                catch { copyError = error }\n            }\n            if let coordinationError { throw coordinationError }\n            if let copyError { throw copyError }"],["ContentView.swift","    @State private var showImporter = false","    @State private var showImporter = false\n    @State private var pickerError: String?"],["ContentView.swift","        .onAppear { model.setup() }","        .alert(\"Couldn’t open file\", isPresented: Binding(get: { pickerError != nil }, set: { if !$0 { pickerError = nil } })) {\n            Button(\"OK\", role: .cancel) { pickerError = nil }\n        } message: { Text(pickerError ?? \"\") }\n        .onAppear {\n            model.setup()\n            let inbox = URL.documentsDirectory.appendingPathComponent(\"Import\", isDirectory: true)\n            do { try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true) }\n            catch { pickerError = error.localizedDescription }\n        }"],["ContentView.swift","        guard case .success(let urls) = result, let first = urls.first else { return }","        let urls: [URL]\n        do { urls = try result.get() }\n        catch {\n            if (error as NSError).code != NSUserCancelledError { pickerError = error.localizedDescription }\n            return\n        }\n        guard let first = urls.first else { return }"]]
+          import json
+          patches += json.loads("[[\"MusicLibrary.swift\",\"    @Published var message: String?\",\"    @Published var message: String?\\n    @Published var importError: String?\"],[\"MusicLibrary.swift\",\"        var failed = 0\",\"        importError = nil\\n        var failures: [String] = []\\n        var failed = 0\"],[\"MusicLibrary.swift\",\"            let track = await Task.detached(priority: .userInitiated) {\\n                await MusicLibrary.copyAndDescribe(url, lyrics: lyricsURL, into: folder)\\n            }.value\\n            if let track { added.append(track) } else { failed += 1 }\",\"            do {\\n                let track = try await Task.detached(priority: .userInitiated) {\\n                    try await MusicLibrary.copyAndDescribe(url, lyrics: lyricsURL, into: folder)\\n                }.value\\n                added.append(track)\\n            } catch {\\n                failed += 1\\n                failures.append(\\\"\\\\(url.lastPathComponent): \\\\(error.localizedDescription)\\\")\\n            }\"],[\"MusicLibrary.swift\",\"        tracks.append(contentsOf: added)\",\"        if audioFiles.isEmpty {\\n            importError = \\\"Select an audio file, optionally with its matching lyrics file.\\\"\\n        } else if !failures.isEmpty {\\n            importError = failures.joined(separator: \\\"\\\\n\\\")\\n        }\\n        tracks.append(contentsOf: added)\"],[\"MusicLibrary.swift\",\"into folder: URL) async -> Track? {\",\"into folder: URL) async throws -> Track {\"],[\"MusicLibrary.swift\",\"        let destination = folder.appendingPathComponent(fileName)\\n        do {\",\"        let destination = folder.appendingPathComponent(fileName)\\n        var stage = \\\"Prepare library folder\\\"\\n        do {\\n            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)\\n            stage = \\\"Copy from Files\\\"\"],[\"MusicLibrary.swift\",\"            let file = try AVAudioFile\",\"            stage = \\\"Open copied audio\\\"\\n            let file = try AVAudioFile\"],[\"MusicLibrary.swift\",\"            try? FileManager.default.removeItem(at: destination)\\n            return nil\",\"            try? FileManager.default.removeItem(at: destination)\\n            throw NSError(domain: \\\"AudioTheatre.Import\\\", code: 1, userInfo: [NSLocalizedDescriptionKey: \\\"\\\\(stage): \\\\(error.localizedDescription)\\\", NSUnderlyingErrorKey: error])\"],[\"ContentView.swift\",\"        .onAppear {\",\"        .onReceive(model.library.$importError) { error in\\n            if let error { pickerError = error }\\n        }\\n        .onAppear {\"],[\"ContentView.swift\",\"        guard let first = urls.first else { return }\",\"        guard let first = urls.first else {\\n            pickerError = \\\"Files returned no selection.\\\"\\n            return\\n        }\"]]")
           for name, old, new in patches:
               path = Path("App") / name
               text = path.read_text()
               if old not in text: raise SystemExit(f"Import patch no longer applies to {name}")
               path.write_text(text.replace(old, new, 1))
           PY
+          cat > Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleDevelopmentRegion</key><string>$(DEVELOPMENT_LANGUAGE)</string>
+          <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+          <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+          <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+          <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+          <key>CFBundleDisplayName</key><string>Audio Theatre</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+          <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+          <key>UIFileSharingEnabled</key><true/>
+          <key>LSSupportsOpeningDocumentsInPlace</key><true/>
+          <key>NSCameraUsageDescription</key><string>Camera access supports head tracking.</string>
+          <key>NSMotionUsageDescription</key><string>Motion access supports head tracking.</string>
+          <key>NSAppleMusicUsageDescription</key><string>Music library access lets you choose tracks to play.</string>
+          <key>UILaunchScreen</key><dict/>
+          </dict></plist>
+          PLIST
+          plutil -lint Info.plist
           brew install xcodegen
           cat > project.yml <<'EOF'
           name: AudioTheatre
@@ -48,16 +72,10 @@ jobs:
                   SWIFT_UPCOMING_FEATURE_BARE_SLASH_REGEX_LITERALS: YES
                   OTHER_SWIFT_FLAGS: '-enable-upcoming-feature BareSlashRegexLiterals'
                   TARGETED_DEVICE_FAMILY: '1,2'
-                  GENERATE_INFOPLIST_FILE: YES
+                  GENERATE_INFOPLIST_FILE: NO
+                  INFOPLIST_FILE: Info.plist
                   MARKETING_VERSION: '1.0'
-                  CURRENT_PROJECT_VERSION: '2'
-                  INFOPLIST_KEY_CFBundleDisplayName: Audio Theatre
-                  INFOPLIST_KEY_UIFileSharingEnabled: YES
-                  INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
-                  INFOPLIST_KEY_NSCameraUsageDescription: Camera access supports head tracking.
-                  INFOPLIST_KEY_NSMotionUsageDescription: Motion access supports head tracking.
-                  INFOPLIST_KEY_NSAppleMusicUsageDescription: Music library access lets you choose tracks to play.
-                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
+                  CURRENT_PROJECT_VERSION: '3'
                   ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
           EOF
           xcodegen generate
@@ -70,6 +88,11 @@ jobs:
           test -x Payload/AudioTheatre.app/AudioTheatre
           ditto -c -k --keepParent Payload Audio-Theatre.ipa
           unzip -t Audio-Theatre.ipa
+          unzip -p Audio-Theatre.ipa Payload/AudioTheatre.app/Info.plist > packaged-info.plist
+          for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+            test "$(plutil -type "$key" packaged-info.plist)" = bool
+            test "$(plutil -extract "$key" raw -o - packaged-info.plist)" = true
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Audio-Theatre-unsigned-IPA
