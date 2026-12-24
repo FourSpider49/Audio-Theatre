@@ -1,0 +1,65 @@
+name: Build iOS IPA
+on:
+  push:
+    branches: [main]
+    paths: ['My App.zip', '.github/workflows/build-ipa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate Xcode project
+        run: |
+          set -euo pipefail
+          unzip -q 'My App.zip' -d source
+          mv 'source/My App.swiftpm' App
+          rm App/Package.swift
+          printf 'import Foundation\n\nextension Bundle { static let module = Bundle.main }\n' > App/PackageResources.swift
+          brew install xcodegen
+          cat > project.yml <<'EOF'
+          name: AudioTheatre
+          targets:
+            AudioTheatre:
+              type: application
+              platform: iOS
+              deploymentTarget: '17.6'
+              sources:
+                - path: App
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.fourspider49.audiotheatre
+                  SWIFT_VERSION: '5.0'
+                  SWIFT_UPCOMING_FEATURE_BARE_SLASH_REGEX_LITERALS: YES
+                  OTHER_SWIFT_FLAGS: '-enable-upcoming-feature BareSlashRegexLiterals'
+                  TARGETED_DEVICE_FAMILY: '1,2'
+                  GENERATE_INFOPLIST_FILE: YES
+                  MARKETING_VERSION: '1.0'
+                  CURRENT_PROJECT_VERSION: '1'
+                  INFOPLIST_KEY_CFBundleDisplayName: Spatial Remix
+                  INFOPLIST_KEY_NSCameraUsageDescription: Camera access supports head tracking.
+                  INFOPLIST_KEY_NSMotionUsageDescription: Motion access supports head tracking.
+                  INFOPLIST_KEY_NSAppleMusicUsageDescription: Music library access lets you choose tracks to play.
+                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
+                  ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+          EOF
+          xcodegen generate
+      - name: Build and package unsigned device app
+        run: |
+          set -euo pipefail
+          xcodebuild -project AudioTheatre.xcodeproj -scheme AudioTheatre -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir -p Payload
+          ditto build/Build/Products/Release-iphoneos/AudioTheatre.app Payload/AudioTheatre.app
+          test -x Payload/AudioTheatre.app/AudioTheatre
+          ditto -c -k --keepParent Payload Audio-Theatre.ipa
+          unzip -t Audio-Theatre.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Audio-Theatre-unsigned-IPA
+          path: Audio-Theatre.ipa
+          if-no-files-found: error
